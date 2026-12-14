@@ -613,6 +613,9 @@ private:
         renderFinishedSemaphore = vk::raii::Semaphore(device, vk::SemaphoreCreateInfo());
         drawFence = vk::raii::Fence(device, { .flags = vk::FenceCreateFlagBits::eSignaled });
     }
+
+//-----------FRAMES IN FLIGHT
+
 };
 
 
