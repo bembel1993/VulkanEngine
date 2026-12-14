@@ -1,0 +1,20 @@
+# Служебные файлы и кэш Visual Studio
+.vs/
+*.user
+*.suo
+*.sln.docstates
+
+# Папки сборки CMake и скомпилированные программы
+out/
+build/
+x64/
+x86/
+Debug/
+Release/
+*.exe
+*.obj
+*.pdb
+*.ilk
+
+# Скомпилированные шейдеры (исходный shader.slang останется в репозитории)
+*.spv
