@@ -38,4 +38,4 @@ endfunction()
 
 add_compile_definitions(SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders/")
 # Include sub-projects.
-add_subdirectory ("Vulkan3DProject")
+add_subdirectory ("Vulkan3DProject") 
