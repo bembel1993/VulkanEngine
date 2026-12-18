@@ -12,6 +12,9 @@ endif()
 find_package(Vulkan REQUIRED)
 target_link_libraries(Vulkan3DProject PRIVATE Vulkan::Vulkan glfw glm::glm)
 # TODO: Add tests and install targets if needed.
+target_include_directories(Vulkan3DProject PRIVATE
+    "${CMAKE_SOURCE_DIR}/Libraries/stb"
+)
 
 add_slang_shader_target(Vulkan3DProjectShaders SOURCES "${CMAKE_SOURCE_DIR}/shaders/shader.slang")
 add_dependencies(Vulkan3DProject Vulkan3DProjectShaders)

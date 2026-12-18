@@ -37,5 +37,6 @@ function (add_slang_shader_target TARGET)
 endfunction()
 
 add_compile_definitions(SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders/")
+add_compile_definitions(TEXTURES_DIR="${CMAKE_SOURCE_DIR}/textures/")
 # Include sub-projects.
 add_subdirectory ("Vulkan3DProject") 

@@ -8,12 +8,14 @@
 import vulkan_hpp;
 #endif
 
+#define GLM_FORCE_DEPTH_ZERO_TO_ONE
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
 #define GLM_FORCE_RADIANS
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <chrono>
 #include <array>
-#include <glm/glm.hpp>
 #include <fstream>
 #include "Vulkan3DProject.h"
 #include <cassert>
@@ -47,8 +49,9 @@ struct UniformBufferObject
 //--------------VERTEX INPUT DESC
 struct Vertex
 {
-    glm::vec2 pos;
+    glm::vec3 pos;
     glm::vec3 color;
+    glm::vec2 texCoord;
 
     static vk::VertexInputBindingDescription getBindingDescription()
     {
@@ -58,29 +61,30 @@ struct Vertex
             .inputRate = vk::VertexInputRate::eVertex };
     }
 
-    static std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptions()
-    {
-        return {{{ .location = 0, 
-                    .binding = 0, 
-                    .format = vk::Format::eR32G32Sfloat, 
-                    .offset = offsetof(Vertex, pos) },
-                         { .location = 1, 
-                            .binding = 0, 
-                            .format = vk::Format::eR32G32B32Sfloat, 
-                            .offset = offsetof(Vertex, color) } 
-                    }};
+    static std::array<vk::VertexInputAttributeDescription, 3> getAttributeDescriptions() {
+        return {
+            vk::VertexInputAttributeDescription(0, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, pos)),
+            vk::VertexInputAttributeDescription(1, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, color)),
+            vk::VertexInputAttributeDescription(2, 0, vk::Format::eR32G32Sfloat, offsetof(Vertex, texCoord))
+        };
     }
 };
 
 const std::vector<Vertex> vertices = {
-    { { -0.5f, -0.5f },{ 1.0f, 0.0f, 0.0f } },
-    { { 0.5f, -0.5f },{ 0.0f, 1.0f, 0.0f } },
-    { { 0.5f, 0.5f },{ 0.0f, 0.0f, 1.0f } },
-    { { -0.5f, 0.5f },{ 1.0f, 1.0f, 1.0f } }
+    { { -0.5f, -0.5f, 0.0f },{ 1.0f, 0.0f, 0.0f },{ 0.0f, 0.0f } },
+    { { 0.5f, -0.5f, 0.0f },{ 0.0f, 1.0f, 0.0f },{ 1.0f, 0.0f } },
+    { { 0.5f, 0.5f, 0.0f },{ 0.0f, 0.0f, 1.0f },{ 1.0f, 1.0f } },
+    { { -0.5f, 0.5f, 0.0f },{ 1.0f, 1.0f, 1.0f },{ 0.0f, 1.0f } },
+
+    { { -0.5f, -0.5f, -0.5f },{ 1.0f, 0.0f, 0.0f },{ 0.0f, 0.0f } },
+    { { 0.5f, -0.5f, -0.5f },{ 0.0f, 1.0f, 0.0f },{ 1.0f, 0.0f } },
+    { { 0.5f, 0.5f, -0.5f },{ 0.0f, 0.0f, 1.0f },{ 1.0f, 1.0f } },
+    { { -0.5f, 0.5f, -0.5f },{ 1.0f, 1.0f, 1.0f },{ 0.0f, 1.0f } }
 };
 
 const std::vector<uint16_t> indices = {
-    0, 1, 2, 2, 3, 0
+    0, 1, 2, 2, 3, 0,
+    4, 5, 6, 6, 7, 4
 };
 //-------------------------------------------------------------------
 struct GlfwGuard {
@@ -147,6 +151,16 @@ private:
     vk::raii::DescriptorPool descriptorPool = nullptr;
     std::vector<vk::raii::DescriptorSet> descriptorSets;
 
+    vk::raii::Image        textureImage = nullptr;
+    vk::raii::DeviceMemory textureImageMemory = nullptr;
+
+    vk::raii::ImageView textureImageView = nullptr;
+    vk::raii::Sampler      textureSampler = nullptr;
+
+    vk::raii::Image        depthImage = nullptr;
+    vk::raii::DeviceMemory depthImageMemory = nullptr;
+    vk::raii::ImageView    depthImageView = nullptr;
+
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
     uint32_t frameIndex = 0;
 //---------------DAISPLAY WINDOW
@@ -170,6 +184,10 @@ private:
         createDescriptorSetLayout();
         createGraphicsPipeline();
         createCommandPool();
+        createDepthResources();
+        createTextureImage();
+        createTextureImageView();
+        createTextureSampler();
         createVertexBuffer();
         createIndexBuffer();
         createUniformBuffers();
@@ -259,11 +277,11 @@ private:
 
         // Check if the physicalDevice supports the required features (shader draw parameters, dynamic rendering and extended dynamic state)
         auto features = physicalDevice.template getFeatures2<vk::PhysicalDeviceFeatures2,
-            vk::PhysicalDeviceVulkan11Features,
             vk::PhysicalDeviceVulkan13Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
-        bool supportsRequiredFeatures = features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
+        bool supportsRequiredFeatures = features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
             features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
+            features.template get<vk::PhysicalDeviceVulkan13Features>().synchronization2 &&
             features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
 
         // Return true if the physicalDevice meets all the criteria
@@ -298,10 +316,10 @@ private:
             vk::PhysicalDeviceVulkan13Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
             featureChain = {
-                {},                                    // vk::PhysicalDeviceFeatures2
-                { .shaderDrawParameters = true },        // vk::PhysicalDeviceVulkan11Features
-                { .dynamicRendering = true },            // vk::PhysicalDeviceVulkan13Features
-                { .extendedDynamicState = true }         // vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+                { .features = { .samplerAnisotropy = true } },
+                { .shaderDrawParameters = true },
+                { .synchronization2 = true, .dynamicRendering = true },
+                { .extendedDynamicState = true }
         };
 
         // create a Device
@@ -315,6 +333,7 @@ private:
 
         device = vk::raii::Device(physicalDevice, deviceCreateInfo);
         queue = vk::raii::Queue(device, queueIndex, 0);
+
     }
 
 //--------------------WINDOW SURFACE
@@ -402,26 +421,33 @@ private:
     {
         assert(swapChainImageViews.empty());
 
-        vk::ImageViewCreateInfo imageViewCreateInfo{ .viewType = vk::ImageViewType::e2D,
-                                                     .format = swapChainSurfaceFormat.format,
-                                                     .subresourceRange = { vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 } };
-        //color channels around
-        imageViewCreateInfo.components = {
-            vk::ComponentSwizzle::eIdentity, 
-            vk::ComponentSwizzle::eIdentity, 
-            vk::ComponentSwizzle::eIdentity, 
-            vk::ComponentSwizzle::eIdentity };
-        //which part of the image should be accessed
-        imageViewCreateInfo.subresourceRange = { 
-            .aspectMask = vk::ImageAspectFlagBits::eColor, 
-            .levelCount = 1, 
-            .layerCount = 1 };
-        // cycle of iteration all swap chain image 
+        swapChainImageViews.reserve(swapChainImages.size());
         for (auto& image : swapChainImages)
         {
-            imageViewCreateInfo.image = image;
-            swapChainImageViews.emplace_back(device, imageViewCreateInfo);
+            swapChainImageViews.emplace_back(createImageView(image, swapChainSurfaceFormat.format, vk::ImageAspectFlagBits::eColor));
+
         }
+    }
+
+    vk::raii::ImageView createImageView(
+        vk::Image image,
+        vk::Format format,
+        vk::ImageAspectFlags aspectFlags)
+    {
+        vk::ImageViewCreateInfo viewInfo{
+            .image = image,
+            .viewType = vk::ImageViewType::e2D,
+            .format = format,
+            .subresourceRange = {
+                .aspectMask = aspectFlags,
+                .baseMipLevel = 0,
+                .levelCount = 1,
+                .baseArrayLayer = 0,
+                .layerCount = 1
+            }
+        };
+
+        return vk::raii::ImageView(device, viewInfo);
     }
 
 //--------------GRAPHICS PIPELINE--SHADER MODULES
@@ -498,6 +524,14 @@ private:
             .attachmentCount = 1,
             .pAttachments = &colorBlendAttachment };
 
+        vk::PipelineDepthStencilStateCreateInfo depthStencil{
+           .depthTestEnable = vk::True,
+           .depthWriteEnable = vk::True,
+           .depthCompareOp = vk::CompareOp::eLess,
+           .depthBoundsTestEnable = vk::False,
+           .stencilTestEnable = vk::False };
+        
+        vk::Format depthFormat = findDepthFormat();
         //all these combined fully define the functionality of the graphics pipeline
         vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo> pipelineCreateInfoChain = {
             { .stageCount = 2,
@@ -507,12 +541,14 @@ private:
              .pViewportState = &viewportState,
              .pRasterizationState = &rasterizer,
              .pMultisampleState = &multisampling,
+             .pDepthStencilState = &depthStencil,
              .pColorBlendState = &colorBlending,
              .pDynamicState = &dynamicState,
              .layout = pipelineLayout,
              .renderPass = nullptr },
-            { .colorAttachmentCount = 1, 
-                .pColorAttachmentFormats = &swapChainSurfaceFormat.format } };
+            {   .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &swapChainSurfaceFormat.format,
+                .depthAttachmentFormat = depthFormat } };
 
         graphicsPipeline = vk::raii::Pipeline(device, nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
 
@@ -547,7 +583,7 @@ private:
         return shaderModule;
     }
 
-//-----------Dynamic Rendering
+//-----------DYNAMIC RENDERING
     void recordCommandBuffer(uint32_t imageIndex)
     {
         auto& commandBuffer = commandBuffers[frameIndex];
@@ -555,17 +591,30 @@ private:
 
         // Transition the image layout for rendering
         transition_image_layout(
-            imageIndex,
+            swapChainImages[imageIndex],
             vk::ImageLayout::eUndefined,
             vk::ImageLayout::eColorAttachmentOptimal,
             {},
             vk::AccessFlagBits2::eColorAttachmentWrite,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            vk::PipelineStageFlagBits2::eColorAttachmentOutput
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::ImageAspectFlagBits::eColor
         );
+
+        transition_image_layout(
+            *depthImage,
+            vk::ImageLayout::eUndefined,
+            vk::ImageLayout::eDepthAttachmentOptimal,
+            vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+            vk::ImageAspectFlagBits::eDepth);
 
         // Set up the color attachment
         vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
+        vk::ClearValue clearDepth = vk::ClearDepthStencilValue(1.0f, 0);
+        
         vk::RenderingAttachmentInfo attachmentInfo = {
                 .imageView = swapChainImageViews[imageIndex],
                 .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
@@ -573,12 +622,20 @@ private:
                 .storeOp = vk::AttachmentStoreOp::eStore,
                 .clearValue = clearColor };
 
+        vk::RenderingAttachmentInfo depthAttachmentInfo = {
+                .imageView = depthImageView,
+                .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+                .loadOp = vk::AttachmentLoadOp::eClear,
+                .storeOp = vk::AttachmentStoreOp::eDontCare,
+                .clearValue = clearDepth };
+
         // Set up the rendering info
         vk::RenderingInfo renderingInfo = {
                 .renderArea = { .offset = { 0, 0 }, .extent = swapChainExtent },
                 .layerCount = 1,
                 .colorAttachmentCount = 1,
-                .pColorAttachments = &attachmentInfo };
+                .pColorAttachments = &attachmentInfo, 
+                .pDepthAttachment = &depthAttachmentInfo };
 
         // Begin rendering
         commandBuffer.beginRendering(renderingInfo);
@@ -596,26 +653,28 @@ private:
 
         // Transition the image layout for presentation
         transition_image_layout(
-            imageIndex,
+            swapChainImages[imageIndex],
             vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::ePresentSrcKHR,
             vk::AccessFlagBits2::eColorAttachmentWrite,
             {},
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            vk::PipelineStageFlagBits2::eBottomOfPipe
+            vk::PipelineStageFlagBits2::eBottomOfPipe,
+            vk::ImageAspectFlagBits::eColor
         );
 
         commandBuffer.end();
     }
 
     void transition_image_layout(
-        uint32_t                imageIndex,
+        vk::Image               image,
         vk::ImageLayout         old_layout,
         vk::ImageLayout         new_layout,
         vk::AccessFlags2        src_access_mask,
         vk::AccessFlags2        dst_access_mask,
         vk::PipelineStageFlags2 src_stage_mask,
-        vk::PipelineStageFlags2 dst_stage_mask)
+        vk::PipelineStageFlags2 dst_stage_mask,
+        vk::ImageAspectFlags    image_aspect_flags)
     {
         vk::ImageMemoryBarrier2 barrier = {
             .srcStageMask = src_stage_mask,
@@ -626,17 +685,19 @@ private:
             .newLayout = new_layout,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = swapChainImages[imageIndex],
+            .image = image,
             .subresourceRange = {
-                   .aspectMask = vk::ImageAspectFlagBits::eColor,
+                   .aspectMask = image_aspect_flags,
                    .baseMipLevel = 0,
                    .levelCount = 1,
                    .baseArrayLayer = 0,
                    .layerCount = 1 } };
+
         vk::DependencyInfo dependency_info = {
             .dependencyFlags = {},
             .imageMemoryBarrierCount = 1,
             .pImageMemoryBarriers = &barrier };
+
         commandBuffers[frameIndex].pipelineBarrier2(dependency_info);
     }
 
@@ -742,20 +803,20 @@ private:
     {
         int width = 0, height = 0;
         glfwGetFramebufferSize(window, &width, &height);
-        while ((width == 0 || height == 0) && !glfwWindowShouldClose(window)) {
+        while (width == 0 || height == 0)
+        {
             glfwGetFramebufferSize(window, &width, &height);
             glfwWaitEvents();
-        }
-        if (glfwWindowShouldClose(window)) {
-            return;
         }
 
         device.waitIdle();
 
         cleanupSwapChain();
 
+        cleanupSwapChain();
         createSwapChain();
         createImageViews();
+        createDepthResources();
     }
 
 //--------------VERTEX BUFFER CREATION
@@ -816,19 +877,9 @@ private:
 
     void copyBuffer(vk::raii::Buffer& srcBuffer, vk::raii::Buffer& dstBuffer, vk::DeviceSize size)
     {
-        vk::CommandBufferAllocateInfo allocInfo{
-            .commandPool = commandPool,
-            .level = vk::CommandBufferLevel::ePrimary,
-            .commandBufferCount = 1
-        };
-        vk::raii::CommandBuffer commandCopyBuffer = std::move(vk::raii::CommandBuffers(device, allocInfo).front());
-
-        commandCopyBuffer.begin({ .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit });
+        vk::raii::CommandBuffer commandCopyBuffer = beginSingleTimeCommands();
         commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{ .size = size });
-        commandCopyBuffer.end();
-
-        queue.submit(vk::SubmitInfo{ .commandBufferCount = 1, .pCommandBuffers = &*commandCopyBuffer }, nullptr);
-        queue.waitIdle();
+        endSingleTimeCommands(commandCopyBuffer);
     }
 
 //------------------INDEX BUFFER
@@ -852,15 +903,26 @@ private:
 //-------------------DESCRIPTION LAYOUT AND BUFFER
     void createDescriptorSetLayout()
     {
-        vk::DescriptorSetLayoutBinding uboLayoutBinding{
-            .binding = 0, 
-            .descriptorType = vk::DescriptorType::eUniformBuffer, 
-            .descriptorCount = 1, 
-            .stageFlags = vk::ShaderStageFlagBits::eVertex };
+        std::array<vk::DescriptorSetLayoutBinding, 2> bindings{
+                    { {
+                        .binding = 0,
+                        .descriptorType = vk::DescriptorType::eUniformBuffer,
+                        .descriptorCount = 1,
+                        .stageFlags = vk::ShaderStageFlagBits::eVertex
+                    },
+                    {
+                        .binding = 1,
+                        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                        .descriptorCount = 1,
+                        .stageFlags = vk::ShaderStageFlagBits::eFragment
+                    } }
+        };
 
         vk::DescriptorSetLayoutCreateInfo layoutInfo{
-            .bindingCount = 1,
-            .pBindings = &uboLayoutBinding};
+            .bindingCount = static_cast<uint32_t>(bindings.size()),
+            .pBindings = bindings.data()
+        };
+
         descriptorSetLayout = vk::raii::DescriptorSetLayout(device, layoutInfo);
     }
 
@@ -898,15 +960,23 @@ private:
 //--------------DESCRIPTOR POOL AND SETS
     void createDescriptorPool()
     {
-        vk::DescriptorPoolSize poolSize{ 
-            .type = vk::DescriptorType::eUniformBuffer, 
-            .descriptorCount = MAX_FRAMES_IN_FLIGHT };
+        std::array<vk::DescriptorPoolSize, 2> poolSize{
+            { {
+                .type = vk::DescriptorType::eUniformBuffer,
+                .descriptorCount = MAX_FRAMES_IN_FLIGHT
+            },
+            {
+                .type = vk::DescriptorType::eCombinedImageSampler,
+                .descriptorCount = MAX_FRAMES_IN_FLIGHT
+            } }
+        };
 
-        vk::DescriptorPoolCreateInfo poolInfo{ 
-            .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, 
-            .maxSets = MAX_FRAMES_IN_FLIGHT, 
-            .poolSizeCount = 1, 
-            .pPoolSizes = &poolSize };
+        vk::DescriptorPoolCreateInfo poolInfo{
+            .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+            .maxSets = MAX_FRAMES_IN_FLIGHT,
+            .poolSizeCount = static_cast<uint32_t>(poolSize.size()),
+            .pPoolSizes = poolSize.data()
+        };
 
         descriptorPool = vk::raii::DescriptorPool(device, poolInfo);
 
@@ -928,19 +998,293 @@ private:
                 .buffer = uniformBuffers[i], 
                 .offset = 0, 
                 .range = sizeof(UniformBufferObject) };
+            vk::DescriptorImageInfo  imageInfo{ 
+                .sampler = textureSampler, 
+                .imageView = textureImageView, 
+                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal };
 
-            vk::WriteDescriptorSet   descriptorWrite{ .dstSet = descriptorSets[i],
-                                                     .dstBinding = 0,
-                                                     .dstArrayElement = 0,
-                                                     .descriptorCount = 1,
-                                                     .descriptorType = vk::DescriptorType::eUniformBuffer,
-                                                     .pBufferInfo = &bufferInfo };
-            
-            device.updateDescriptorSets(descriptorWrite, {});
+            std::array<vk::WriteDescriptorSet, 2> descriptorWrites{
+                { {
+                    .dstSet = descriptorSets[i],
+                    .dstBinding = 0,
+                    .dstArrayElement = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = vk::DescriptorType::eUniformBuffer,
+                    .pBufferInfo = &bufferInfo
+                },
+                {
+                    .dstSet = descriptorSets[i],
+                    .dstBinding = 1,
+                    .dstArrayElement = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                    .pImageInfo = &imageInfo
+                } }
+            };
+
+            device.updateDescriptorSets(descriptorWrites, {});
 
         }
+    }
+
+//---------------------TEXTURE MAPPING
+//-------------------------IMAGE
+    void createTextureImage()
+    {
+        int            texWidth, texHeight, texChannels;
+        stbi_uc* pixels = stbi_load((std::string(TEXTURES_DIR) + "texture.jpg").c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
+        vk::DeviceSize imageSize = texWidth * texHeight * 4;
+
+        if (!pixels)
+        {
+            throw std::runtime_error("failed to load texture image!");
+        }
+
+        auto [stagingBuffer, stagingBufferMemory] =
+            createBuffer(imageSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+
+        void* data = stagingBufferMemory.mapMemory(0, imageSize);
+        memcpy(data, pixels, imageSize);
+        stagingBufferMemory.unmapMemory();
+
+        stbi_image_free(pixels);
+
+        std::tie(textureImage, textureImageMemory) = createImage(texWidth,
+            texHeight,
+            vk::Format::eR8G8B8A8Srgb,
+            vk::ImageTiling::eOptimal,
+            vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
+            vk::MemoryPropertyFlagBits::eDeviceLocal);
+
+        transitionImageLayout(textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+
+        copyBufferToImage(stagingBuffer, textureImage, static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight));
+
+        transitionImageLayout(textureImage, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
+    }
+
+    std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(
+        uint32_t width, uint32_t height, vk::Format format, vk::ImageTiling tiling, vk::ImageUsageFlags usage, vk::MemoryPropertyFlags properties)
+    {
+        vk::ImageCreateInfo imageInfo{ .imageType = vk::ImageType::e2D,
+                                      .format = format,
+                                      .extent = { width, height, 1 },
+                                      .mipLevels = 1,
+                                      .arrayLayers = 1,
+                                      .samples = vk::SampleCountFlagBits::e1,
+                                      .tiling = tiling,
+                                      .usage = usage,
+                                      .sharingMode = vk::SharingMode::eExclusive };
+
+        vk::raii::Image image = vk::raii::Image(device, imageInfo);
+
+        vk::MemoryRequirements memRequirements = image.getMemoryRequirements();
+        vk::MemoryAllocateInfo allocInfo{ .allocationSize = memRequirements.size,
+                                         .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties) };
+        vk::raii::DeviceMemory imageMemory = vk::raii::DeviceMemory(device, allocInfo);
+        image.bindMemory(imageMemory, 0);
+
+        return { std::move(image), std::move(imageMemory) };
+    }
+
+    vk::raii::CommandBuffer beginSingleTimeCommands() {
+        vk::CommandBufferAllocateInfo allocInfo{
+            .commandPool = commandPool,
+            .level = vk::CommandBufferLevel::ePrimary,
+            .commandBufferCount = 1
+        };
+        vk::raii::CommandBuffer commandBuffer = std::move(vk::raii::CommandBuffers(device, allocInfo).front());
+
+        vk::CommandBufferBeginInfo beginInfo{
+            .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit
+        };
+        commandBuffer.begin(beginInfo);
+
+        return commandBuffer;
+    }
+
+    void endSingleTimeCommands(vk::raii::CommandBuffer& commandBuffer)
+    {
+        commandBuffer.end();
+
+        vk::SubmitInfo submitInfo{ 
+            .commandBufferCount = 1, 
+            .pCommandBuffers = &*commandBuffer };
+        queue.submit(submitInfo, nullptr);
+        queue.waitIdle();
+    }
+
+    void transitionImageLayout(const vk::raii::Image& image, vk::ImageLayout oldLayout, vk::ImageLayout newLayout)
+    {
+        auto commandBuffer = beginSingleTimeCommands();
+
+        vk::ImageMemoryBarrier barrier{
+            .oldLayout = oldLayout,
+            .newLayout = newLayout,
+            .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+            .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+            .image = image,
+            .subresourceRange = {
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .levelCount = 1,
+                .layerCount = 1
+            }
+        };
+
+        vk::PipelineStageFlags sourceStage;
+        vk::PipelineStageFlags destinationStage;
+
+        if (oldLayout == vk::ImageLayout::eUndefined && newLayout == vk::ImageLayout::eTransferDstOptimal)
+        {
+            barrier.srcAccessMask = {};
+            barrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+
+            sourceStage = vk::PipelineStageFlagBits::eTopOfPipe;
+            destinationStage = vk::PipelineStageFlagBits::eTransfer;
+        }
+        else if (oldLayout == vk::ImageLayout::eTransferDstOptimal && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal)
+        {
+            barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+            barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+
+            sourceStage = vk::PipelineStageFlagBits::eTransfer;
+            destinationStage = vk::PipelineStageFlagBits::eFragmentShader;
+        }
+        else
+        {
+            throw std::invalid_argument("unsupported layout transition!");
+        }
+
+        commandBuffer.pipelineBarrier(sourceStage, destinationStage, {}, {}, {}, barrier);
+
+        endSingleTimeCommands(commandBuffer);
+    }
+
+    void copyBufferToImage(const vk::raii::Buffer& buffer, vk::raii::Image& image, uint32_t width, uint32_t height)
+    {
+        auto commandBuffer = beginSingleTimeCommands();
+
+        vk::BufferImageCopy region{
+            .bufferOffset = 0,
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource = {
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .mipLevel = 0,
+                .baseArrayLayer = 0,
+                .layerCount = 1
+            },
+            .imageOffset = { 0, 0, 0 },
+            .imageExtent = { width, height, 1 }
+        };
+
+        commandBuffer.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal, { region });
+
+        endSingleTimeCommands(commandBuffer);
+    }
+
+//------------IMAGE VIEW AND SAMPLER
+    void createTextureImageView()
+    {
+        textureImageView = createImageView(*textureImage, 
+            vk::Format::eR8G8B8A8Srgb, 
+            vk::ImageAspectFlagBits::eColor);
+    }
+
+    vk::raii::ImageView createImageView(vk::Image image, vk::Format format)
+    {
+        vk::ImageViewCreateInfo viewInfo{
+            .image = image,
+            .viewType = vk::ImageViewType::e2D,
+            .format = format,
+            .subresourceRange = {
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .baseMipLevel = 0,
+                .levelCount = 1,
+                .baseArrayLayer = 0,
+                .layerCount = 1
+            }
+        };
+
+        return vk::raii::ImageView(device, viewInfo);
+    }
+
+    void createTextureSampler()
+    {
+        vk::PhysicalDeviceProperties properties = physicalDevice.getProperties();
+        vk::SamplerCreateInfo        samplerInfo{ .magFilter = vk::Filter::eLinear,
+                                                 .minFilter = vk::Filter::eLinear,
+                                                 .mipmapMode = vk::SamplerMipmapMode::eLinear,
+                                                 .addressModeU = vk::SamplerAddressMode::eRepeat,
+                                                 .addressModeV = vk::SamplerAddressMode::eRepeat,
+                                                 .addressModeW = vk::SamplerAddressMode::eRepeat,
+                                                 .anisotropyEnable = vk::True,
+                                                 .maxAnisotropy = properties.limits.maxSamplerAnisotropy,
+                                                 .compareEnable = vk::False,
+                                                 .compareOp = vk::CompareOp::eAlways };
+    
+        samplerInfo.borderColor = vk::BorderColor::eIntOpaqueBlack;
+        samplerInfo.unnormalizedCoordinates = vk::False;
+        samplerInfo.compareEnable = vk::False;
+        samplerInfo.compareOp = vk::CompareOp::eAlways;
+        samplerInfo.mipmapMode = vk::SamplerMipmapMode::eLinear;
+        samplerInfo.mipLodBias = 0.0f;
+        samplerInfo.minLod = 0.0f;
+        samplerInfo.maxLod = 0.0f;
+
+        textureSampler = vk::raii::Sampler(device, samplerInfo);
+    }
+
+//--------------COMBINED IMAGE SAMPLER
+
+//--------------DEPTH BUFFERING
+    void createDepthResources()
+    {
+        vk::Format depthFormat = findDepthFormat();
+        std::tie(depthImage, depthImageMemory) = createImage(
+            swapChainExtent.width, 
+            swapChainExtent.height,depthFormat, 
+            vk::ImageTiling::eOptimal, 
+            vk::ImageUsageFlagBits::eDepthStencilAttachment, 
+            vk::MemoryPropertyFlagBits::eDeviceLocal);
+
+        depthImageView = createImageView(depthImage, depthFormat, 
+            vk::ImageAspectFlagBits::eDepth);
+
 
     }
+
+    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, 
+        vk::ImageTiling tiling, 
+        vk::FormatFeatureFlags features)
+    {
+        for (const auto format : candidates) {
+            vk::FormatProperties props = physicalDevice.getFormatProperties(format);
+        
+            if (((tiling == vk::ImageTiling::eLinear) && ((props.linearTilingFeatures & features) == features)) ||
+                ((tiling == vk::ImageTiling::eOptimal) && ((props.optimalTilingFeatures & features) == features)))
+            {
+                return format;
+            }
+        }
+
+        throw std::runtime_error("failed to find supported format!");
+
+    }
+
+    vk::Format findDepthFormat()
+    {
+        return findSupportedFormat({ 
+            vk::Format::eD32Sfloat, 
+            vk::Format::eD32SfloatS8Uint, 
+            vk::Format::eD24UnormS8Uint },
+                vk::ImageTiling::eOptimal,
+                vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+    }
+
+//--------------LOADING MODELS
+
+
 };
 
 
