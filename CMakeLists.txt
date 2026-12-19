@@ -38,5 +38,6 @@ endfunction()
 
 add_compile_definitions(SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders/")
 add_compile_definitions(TEXTURES_DIR="${CMAKE_SOURCE_DIR}/textures/")
+add_compile_definitions(MODELS_DIR="${CMAKE_SOURCE_DIR}/models/")
 # Include sub-projects.
 add_subdirectory ("Vulkan3DProject") 
