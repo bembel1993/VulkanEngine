@@ -3,7 +3,23 @@
 #
 
 # Add source to this project's executable.
-add_executable (Vulkan3DProject "Vulkan3DProject.cpp" "Vulkan3DProject.h")
+add_executable (Vulkan3DProject 
+"Vulkan3DProject.cpp" 
+"Vulkan3DProject.h" 
+"Core/Engine.cpp" 
+"Platform/Window.cpp" 
+"Renderer/VulkanContext.cpp" 
+"Renderer/SwapChain.cpp" 
+"Renderer/Pipeline.cpp" 
+ 
+"Renderer/Texture.cpp" 
+"Renderer/Mesh.cpp" 
+"Scene/Entity.cpp" 
+"Scene/Scene.cpp" "Renderer/Buffer.cpp")
+
+#add_executable (Vulkan3DProject 
+#"Vulkan3DProject.cpp" 
+#"Vulkan3DProject.h")
 
 if (CMAKE_VERSION VERSION_GREATER 3.12)
   set_property(TARGET Vulkan3DProject PROPERTY CXX_STANDARD 20)
