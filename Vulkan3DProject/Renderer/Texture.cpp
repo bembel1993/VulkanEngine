@@ -139,3 +139,29 @@ void Texture::createTextureSampler(VulkanContext& vkContext) {
 
     textureSampler = vk::raii::Sampler(vkContext.device, samplerInfo);
 }
+
+
+void Texture::createDefaultTexture(VulkanContext& vkContext, SwapChain& appSwapChain) {
+    uint32_t whitePixel = 0xFFFFFFFF;
+    vk::DeviceSize imageSize = 4;
+
+    auto [stagingBuffer, stagingBufferMemory] = vkContext.createBuffer(
+        imageSize, vk::BufferUsageFlagBits::eTransferSrc,
+        vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+
+    void* data = stagingBufferMemory.mapMemory(0, imageSize);
+    memcpy(data, &whitePixel, imageSize);
+    stagingBufferMemory.unmapMemory();
+
+    std::tie(textureImage, textureImageMemory) = vkContext.createImage(
+        1, 1, vk::Format::eR8G8B8A8Srgb, vk::ImageTiling::eOptimal,
+        vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
+        vk::MemoryPropertyFlagBits::eDeviceLocal);
+
+    transitionImageLayout(vkContext, textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+    copyBufferToImage(vkContext, stagingBuffer, textureImage, 1, 1);
+    transitionImageLayout(vkContext, textureImage, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
+
+    textureImageView = appSwapChain.createImageView(*textureImage, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor, vkContext);
+    createTextureSampler(vkContext);
+}

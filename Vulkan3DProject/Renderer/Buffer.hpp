@@ -12,6 +12,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "../Platform/Window.hpp"
+#include "../Scene/CameraSec.hpp"
 #include "VulkanContext.hpp"
 #include "SwapChain.hpp"
 #include "Pipeline.hpp"
@@ -33,7 +34,9 @@ public:
     std::vector<void*>                  uniformBuffersMapped;
 
     vk::raii::DescriptorPool             descriptorPool = nullptr;
-    std::vector<vk::raii::DescriptorSet> descriptorSets;
+    //std::vector<vk::raii::DescriptorSet> descriptorSets;
+    std::vector<std::vector<vk::raii::DescriptorSet>> descriptorSets;
+
 
     std::vector<vk::raii::CommandBuffer> commandBuffers;
     std::vector<vk::raii::Semaphore>     presentCompleteSemaphores;
@@ -42,12 +45,12 @@ public:
     uint32_t                             frameIndex = 0;
 
     void init(VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Texture& appTexture);
-    void drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh);
+    void drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, CameraSec& appCamera);
 
     void createUniformBuffers(VulkanContext& vkContext);
-    void updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent);
-    void createDescriptorPool(VulkanContext& vkContext);
-    void createDescriptorSets(VulkanContext& vkContext, Pipeline& appPipeline, Texture& appTexture);
+    void updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent, CameraSec& appCamera);
+    void createDescriptorPool(VulkanContext& vkContext, Mesh& appMesh);
+    void createDescriptorSets(VulkanContext& vkContext, Pipeline& appPipeline, Mesh& appMesh);
     void createCommandBuffers(VulkanContext& vkContext);
     void createSyncObjects(VulkanContext& vkContext, SwapChain& appSwapChain);
     void recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh);

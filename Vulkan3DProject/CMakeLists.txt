@@ -15,7 +15,7 @@ add_executable (Vulkan3DProject
 "Renderer/Texture.cpp" 
 "Renderer/Mesh.cpp" 
 "Scene/Entity.cpp" 
-"Scene/Scene.cpp" "Renderer/Buffer.cpp")
+"Scene/Scene.cpp" "Renderer/Buffer.cpp" "Scene/Camera.cpp" "Scene/CameraSec.cpp")
 
 #add_executable (Vulkan3DProject 
 #"Vulkan3DProject.cpp" 

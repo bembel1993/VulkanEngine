@@ -20,5 +20,5 @@ public:
     void transitionImageLayout(VulkanContext& vkContext, const vk::raii::Image& image, vk::ImageLayout oldLayout, vk::ImageLayout newLayout);
     void copyBufferToImage(VulkanContext& vkContext, const vk::raii::Buffer& buffer, vk::raii::Image& image, uint32_t width, uint32_t height);
 
-
+    void createDefaultTexture(VulkanContext& vkContext, SwapChain& appSwapChain);
 };

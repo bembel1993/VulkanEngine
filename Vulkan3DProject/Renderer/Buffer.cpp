@@ -25,36 +25,40 @@ void Buffer::createUniformBuffers(VulkanContext& vkContext) {
     }
 }
 
-void Buffer::updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent) {
+void Buffer::updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent, CameraSec& appCamera) {
     static auto startTime = std::chrono::high_resolution_clock::now();
     auto currentTime = std::chrono::high_resolution_clock::now();
     float time = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - startTime).count();
+    
+    float aspectRatio = static_cast<float>(swapChainExtent.width) / static_cast<float>(swapChainExtent.height);
 
     UniformBufferObject ubo{};
-    ubo.model = glm::rotate(glm::mat4(1.0f), time * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    ubo.view = glm::lookAt(glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    ubo.proj = glm::perspective(glm::radians(45.0f), static_cast<float>(swapChainExtent.width) / static_cast<float>(swapChainExtent.height), 0.1f, 10.0f);
-    ubo.proj[1][1] *= -1;
+    ubo.model = glm::scale(glm::mat4(1.0f), glm::vec3(0.01f));
+    ubo.view = appCamera.getViewMatrix();
+    ubo.proj = appCamera.getProjectionMatrix(aspectRatio);
+    //ubo.proj[1][1] *= -1;
 
     memcpy(uniformBuffersMapped[currentImage], &ubo, sizeof(ubo));
 }
 
 
-void Buffer::createDescriptorPool(VulkanContext& vkContext) {
+void Buffer::createDescriptorPool(VulkanContext& vkContext, Mesh& appMesh) {
+    uint32_t matCount = static_cast<uint32_t>(appMesh.textures.size());
+
     std::array<vk::DescriptorPoolSize, 2> poolSize{
         { {
             .type = vk::DescriptorType::eUniformBuffer,
-            .descriptorCount = MAX_FRAMES_IN_FLIGHT
+            .descriptorCount = MAX_FRAMES_IN_FLIGHT * matCount
         },
         {
             .type = vk::DescriptorType::eCombinedImageSampler,
-            .descriptorCount = MAX_FRAMES_IN_FLIGHT
+            .descriptorCount = MAX_FRAMES_IN_FLIGHT * matCount
         } }
     };
 
     vk::DescriptorPoolCreateInfo poolInfo{
         .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
-        .maxSets = MAX_FRAMES_IN_FLIGHT,
+        .maxSets = MAX_FRAMES_IN_FLIGHT * matCount,
         .poolSizeCount = static_cast<uint32_t>(poolSize.size()),
         .pPoolSizes = poolSize.data()
     };
@@ -62,50 +66,57 @@ void Buffer::createDescriptorPool(VulkanContext& vkContext) {
     descriptorPool = vk::raii::DescriptorPool(vkContext.device, poolInfo);
 }
 
-void Buffer::createDescriptorSets(VulkanContext& vkContext, Pipeline& appPipeline, Texture& appTexture) {
-    std::vector<vk::DescriptorSetLayout> layouts(MAX_FRAMES_IN_FLIGHT, *appPipeline.descriptorSetLayout);
-    vk::DescriptorSetAllocateInfo allocInfo{
-        .descriptorPool = descriptorPool,
-        .descriptorSetCount = static_cast<uint32_t>(layouts.size()),
-        .pSetLayouts = layouts.data()
-    };
-
-    descriptorSets = vkContext.device.allocateDescriptorSets(allocInfo);
+void Buffer::createDescriptorSets(VulkanContext& vkContext, Pipeline& appPipeline, Mesh& appMesh) {
+    uint32_t matCount = static_cast<uint32_t>(appMesh.textures.size());
+    descriptorSets.clear();
+    descriptorSets.resize(MAX_FRAMES_IN_FLIGHT);
 
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-        vk::DescriptorBufferInfo bufferInfo{
-            .buffer = uniformBuffers[i],
-            .offset = 0,
-            .range = sizeof(UniformBufferObject)
-        };
-        vk::DescriptorImageInfo imageInfo{
-            .sampler = appTexture.textureSampler,
-            .imageView = appTexture.textureImageView,
-            .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+        std::vector<vk::DescriptorSetLayout> layouts(matCount, *appPipeline.descriptorSetLayout);
+        vk::DescriptorSetAllocateInfo allocInfo{
+            .descriptorPool = descriptorPool,
+            .descriptorSetCount = matCount,
+            .pSetLayouts = layouts.data()
         };
 
-        std::array<vk::WriteDescriptorSet, 2> descriptorWrites{
-            { {
-                .dstSet = descriptorSets[i],
-                .dstBinding = 0,
-                .dstArrayElement = 0,
-                .descriptorCount = 1,
-                .descriptorType = vk::DescriptorType::eUniformBuffer,
-                .pBufferInfo = &bufferInfo
-            },
-            {
-                .dstSet = descriptorSets[i],
-                .dstBinding = 1,
-                .dstArrayElement = 0,
-                .descriptorCount = 1,
-                .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-                .pImageInfo = &imageInfo
-            } }
-        };
+        descriptorSets[i] = vkContext.device.allocateDescriptorSets(allocInfo);
 
-        vkContext.device.updateDescriptorSets(descriptorWrites, {});
+        for (size_t m = 0; m < matCount; m++) {
+            vk::DescriptorBufferInfo bufferInfo{
+                .buffer = uniformBuffers[i],
+                .offset = 0,
+                .range = sizeof(UniformBufferObject)
+            };
+            vk::DescriptorImageInfo imageInfo{
+                .sampler = appMesh.textures[m].textureSampler,
+                .imageView = appMesh.textures[m].textureImageView,
+                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+            };
+
+            std::array<vk::WriteDescriptorSet, 2> descriptorWrites{
+                { {
+                    .dstSet = descriptorSets[i][m],
+                    .dstBinding = 0,
+                    .dstArrayElement = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = vk::DescriptorType::eUniformBuffer,
+                    .pBufferInfo = &bufferInfo
+                },
+                {
+                    .dstSet = descriptorSets[i][m],
+                    .dstBinding = 1,
+                    .dstArrayElement = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                    .pImageInfo = &imageInfo
+                } }
+            };
+
+            vkContext.device.updateDescriptorSets(descriptorWrites, {});
+        }
     }
 }
+
 
 void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh) {
     auto& commandBuffer = commandBuffers[frameIndex];
@@ -168,8 +179,16 @@ void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, P
     commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), appSwapChain.swapChainExtent));
     commandBuffer.bindVertexBuffers(0, *appMesh.vertexBuffer, { 0 });
     commandBuffer.bindIndexBuffer(*appMesh.indexBuffer, 0, vk::IndexTypeValue<decltype(appMesh.indices)::value_type>::value);
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, appPipeline.pipelineLayout, 0, *descriptorSets[frameIndex], nullptr);
-    commandBuffer.drawIndexed(static_cast<uint32_t>(appMesh.indices.size()), 1, 0, 0, 0);
+    for (const auto& sub : appMesh.subMeshes) {
+        commandBuffer.bindDescriptorSets(
+            vk::PipelineBindPoint::eGraphics,
+            appPipeline.pipelineLayout,
+            0,
+            *descriptorSets[frameIndex][sub.materialId],
+            nullptr
+        );
+        commandBuffer.drawIndexed(sub.indexCount, 1, sub.indexOffset, 0, 0);
+    }
     commandBuffer.endRendering();
 
     transition_image_layout(
@@ -236,7 +255,7 @@ void Buffer::createSyncObjects(VulkanContext& vkContext, SwapChain& appSwapChain
 
 
 
-void Buffer::drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh) {
+void Buffer::drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, CameraSec& appCamera) {
     auto fenceResult = vkContext.device.waitForFences(*inFlightFences[frameIndex], vk::True, UINT64_MAX);
     if (fenceResult != vk::Result::eSuccess) {
         throw std::runtime_error("failed to wait for fence!");
@@ -255,7 +274,7 @@ void Buffer::drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& a
 
     vkContext.device.resetFences(*inFlightFences[frameIndex]);
 
-    updateUniformBuffer(frameIndex, appSwapChain.swapChainExtent);
+    updateUniformBuffer(frameIndex, appSwapChain.swapChainExtent, appCamera);
 
     commandBuffers[frameIndex].reset();
     recordCommandBuffer(imageIndex, appSwapChain, appPipeline, appMesh);
