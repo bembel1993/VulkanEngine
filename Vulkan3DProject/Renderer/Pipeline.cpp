@@ -156,6 +156,8 @@ void Pipeline::createGraphicsPipeline(VulkanContext& vkContext, SwapChain& appSw
             .depthAttachmentFormat = depthFormat } };
 
     graphicsPipeline = vk::raii::Pipeline(vkContext.device, nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
-
-
+    
+    //-----Second pipeline for grid
+    rasterizer.polygonMode = vk::PolygonMode::eLine;
+    wireframePipeline = vk::raii::Pipeline(vkContext.device, nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
 }

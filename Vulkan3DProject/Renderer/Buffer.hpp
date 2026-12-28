@@ -18,6 +18,7 @@
 #include "Pipeline.hpp"
 #include "Texture.hpp"
 #include "Mesh.hpp"
+#include "../Platform/Gui.hpp"
 
 constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
@@ -45,15 +46,15 @@ public:
     uint32_t                             frameIndex = 0;
 
     void init(VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Texture& appTexture);
-    void drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, CameraSec& appCamera);
+    void drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, CameraSec& appCamera, Gui& appGui);
 
     void createUniformBuffers(VulkanContext& vkContext);
-    void updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent, CameraSec& appCamera);
+    void updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent, CameraSec& appCamera, const Gui& appGui);
     void createDescriptorPool(VulkanContext& vkContext, Mesh& appMesh);
     void createDescriptorSets(VulkanContext& vkContext, Pipeline& appPipeline, Mesh& appMesh);
     void createCommandBuffers(VulkanContext& vkContext);
     void createSyncObjects(VulkanContext& vkContext, SwapChain& appSwapChain);
-    void recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh);
+    void recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, Gui& appGui);
     void transition_image_layout(
         vk::Image image, vk::ImageLayout old_layout, vk::ImageLayout new_layout,
         vk::AccessFlags2 src_access_mask, vk::AccessFlags2 dst_access_mask,

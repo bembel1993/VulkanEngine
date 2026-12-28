@@ -25,15 +25,17 @@ void Buffer::createUniformBuffers(VulkanContext& vkContext) {
     }
 }
 
-void Buffer::updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent, CameraSec& appCamera) {
+void Buffer::updateUniformBuffer(uint32_t currentImage, vk::Extent2D swapChainExtent, CameraSec& appCamera, const Gui& appGui) {
     static auto startTime = std::chrono::high_resolution_clock::now();
     auto currentTime = std::chrono::high_resolution_clock::now();
     float time = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - startTime).count();
-    
+
     float aspectRatio = static_cast<float>(swapChainExtent.width) / static_cast<float>(swapChainExtent.height);
 
     UniformBufferObject ubo{};
-    ubo.model = glm::scale(glm::mat4(1.0f), glm::vec3(0.01f));
+    ubo.model = glm::rotate(glm::mat4(1.0f), glm::radians(appGui.modelRotationY), glm::vec3(0.0f, 1.0f, 0.0f));
+    ubo.model = glm::scale(ubo.model, glm::vec3(appGui.modelScale));
+    //ubo.model = glm::scale(glm::mat4(1.0f), glm::vec3(0.01f));
     ubo.view = appCamera.getViewMatrix();
     ubo.proj = appCamera.getProjectionMatrix(aspectRatio);
     //ubo.proj[1][1] *= -1;
@@ -118,7 +120,7 @@ void Buffer::createDescriptorSets(VulkanContext& vkContext, Pipeline& appPipelin
 }
 
 
-void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh) {
+void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, Gui& appGui) {
     auto& commandBuffer = commandBuffers[frameIndex];
     commandBuffer.begin({});
 
@@ -144,7 +146,9 @@ void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, P
         vk::ImageAspectFlagBits::eDepth
     );
 
-    vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
+    //vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
+    vk::ClearValue clearColor = vk::ClearColorValue(appGui.clearColor[0], appGui.clearColor[1], appGui.clearColor[2], 1.0f);
+
     vk::ClearValue clearDepth = vk::ClearDepthStencilValue(1.0f, 0);
 
     vk::RenderingAttachmentInfo attachmentInfo = {
@@ -173,7 +177,8 @@ void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, P
 
     commandBuffer.beginRendering(renderingInfo);
 
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *appPipeline.graphicsPipeline);
+    auto& activePipeline = appGui.wireframeMode ? appPipeline.wireframePipeline : appPipeline.graphicsPipeline;
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *activePipeline);
 
     commandBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(appSwapChain.swapChainExtent.width), static_cast<float>(appSwapChain.swapChainExtent.height), 0.0f, 1.0f));
     commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), appSwapChain.swapChainExtent));
@@ -189,6 +194,21 @@ void Buffer::recordCommandBuffer(uint32_t imageIndex, SwapChain& appSwapChain, P
         );
         commandBuffer.drawIndexed(sub.indexCount, 1, sub.indexOffset, 0, 0);
     }
+
+    for (const auto& sub : appMesh.subMeshes) {
+        commandBuffer.bindDescriptorSets(
+            vk::PipelineBindPoint::eGraphics,
+            appPipeline.pipelineLayout,
+            0,
+            *descriptorSets[frameIndex][sub.materialId],
+            nullptr
+        );
+        commandBuffer.drawIndexed(sub.indexCount, 1, sub.indexOffset, 0, 0);
+    }
+
+    // Рисуем окна ImGui поверх 3D-сцены
+    appGui.render(commandBuffer);
+
     commandBuffer.endRendering();
 
     transition_image_layout(
@@ -255,7 +275,7 @@ void Buffer::createSyncObjects(VulkanContext& vkContext, SwapChain& appSwapChain
 
 
 
-void Buffer::drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, CameraSec& appCamera) {
+void Buffer::drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& appSwapChain, Pipeline& appPipeline, Mesh& appMesh, CameraSec& appCamera, Gui& appGui) {
     auto fenceResult = vkContext.device.waitForFences(*inFlightFences[frameIndex], vk::True, UINT64_MAX);
     if (fenceResult != vk::Result::eSuccess) {
         throw std::runtime_error("failed to wait for fence!");
@@ -274,10 +294,10 @@ void Buffer::drawFrame(Window& appWindow, VulkanContext& vkContext, SwapChain& a
 
     vkContext.device.resetFences(*inFlightFences[frameIndex]);
 
-    updateUniformBuffer(frameIndex, appSwapChain.swapChainExtent, appCamera);
+    updateUniformBuffer(frameIndex, appSwapChain.swapChainExtent, appCamera, appGui);
 
     commandBuffers[frameIndex].reset();
-    recordCommandBuffer(imageIndex, appSwapChain, appPipeline, appMesh);
+    recordCommandBuffer(imageIndex, appSwapChain, appPipeline, appMesh, appGui);
 
     vk::PipelineStageFlags waitDestinationStageMask(vk::PipelineStageFlagBits::eColorAttachmentOutput);
     const vk::SubmitInfo submitInfo{

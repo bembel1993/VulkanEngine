@@ -142,7 +142,7 @@ void VulkanContext::createLogicalDevice() {
         vk::PhysicalDeviceVulkan13Features,
         vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
         featureChain = {
-            { .features = { .samplerAnisotropy = true } },
+            { .features = { .fillModeNonSolid = true, .samplerAnisotropy = true } },
             { .shaderDrawParameters = true },
             { .synchronization2 = true, .dynamicRendering = true },
             { .extendedDynamicState = true }

@@ -36,8 +36,8 @@ function (add_slang_shader_target TARGET)
   add_custom_target (${TARGET} DEPENDS ${SHADERS_DIR}/slang.spv)
 endfunction()
 
-add_compile_definitions(SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders/")
-add_compile_definitions(TEXTURES_DIR="${CMAKE_SOURCE_DIR}/textures/")
-add_compile_definitions(MODELS_DIR="${CMAKE_SOURCE_DIR}/models/")
+add_compile_definitions(SHADERS_DIR="${CMAKE_SOURCE_DIR}/assets/shaders/")
+add_compile_definitions(TEXTURES_DIR="${CMAKE_SOURCE_DIR}/assets/textures/")
+add_compile_definitions(MODELS_DIR="${CMAKE_SOURCE_DIR}/assets/models/")
 # Include sub-projects.
 add_subdirectory ("Vulkan3DProject") 

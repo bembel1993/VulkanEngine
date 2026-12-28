@@ -14,6 +14,7 @@ public:
     vk::raii::DescriptorSetLayout descriptorSetLayout = nullptr;
     vk::raii::PipelineLayout      pipelineLayout = nullptr;
     vk::raii::Pipeline            graphicsPipeline = nullptr;
+    vk::raii::Pipeline wireframePipeline = nullptr;
 
     void createDescriptorSetLayout(VulkanContext& vkContext);
     void createGraphicsPipeline(VulkanContext& vkContext, SwapChain& appSwapChain);
