@@ -23,7 +23,7 @@ A modular, real-time 3D model viewer and rendering engine written in **C++20** u
 
 | Sponza Palace (Multi-Material) | Wireframe Mesh Inspection |
 | :---: | :---: |
-| ![Sponza](screenshots/sponza_textured.png) | ![Wireframe](screenshots/breakfast_wireframe.png) |
+| ![Sponza](screenshots/Screenshot1.png) | ![Wireframe](screenshots/Screenshot3.png) |
 
 ---
 
