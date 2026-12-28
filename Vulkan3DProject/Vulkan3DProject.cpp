@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <commdlg.h>
+#include <string>
 #include <filesystem>
 #include "Platform/Window.hpp"
 #include "Renderer/VulkanContext.hpp"

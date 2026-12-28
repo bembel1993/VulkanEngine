@@ -55,14 +55,45 @@ void Mesh::loadModel(const std::string& modelPath, const std::string& mtlDir, co
     // 1. Загружаем все текстуры из материалов .mtl
     textures.clear();
     if (materials.empty()) {
-        textures.emplace_back();
-        textures.back().createDefaultTexture(vkContext, appSwapChain);
+        std::filesystem::path modelFsPath(modelPath);
+        std::string stem = modelFsPath.stem().string(); // например, "viking_room"
+
+        // Проверяем возможные пути к текстуре с тем же именем
+        std::vector<std::string> candidates = {
+            mtlDir + stem + ".png",
+            mtlDir + stem + ".jpg",
+            texturesDir + stem + ".png",
+            texturesDir + stem + ".jpg"
+        };
+
+        std::string foundTexture;
+        for (const auto& candidate : candidates) {
+            if (std::filesystem::exists(candidate)) {
+                foundTexture = candidate;
+                break;
+            }
+        }
+
+        Texture defaultTex;
+        if (!foundTexture.empty()) {
+            defaultTex.createTextureImage(vkContext, foundTexture);
+        }
+        else {
+            defaultTex.createDefaultTexture(vkContext, appSwapChain);
+        }
+        defaultTex.createTextureImageView(vkContext, appSwapChain);
+        defaultTex.createTextureSampler(vkContext);
+        textures.push_back(std::move(defaultTex));
+
     }
     else {
         for (const auto& mat : materials) {
             textures.emplace_back();
             if (!mat.diffuse_texname.empty()) {
-                std::string texPath = texturesDir + mat.diffuse_texname;
+                std::string texPath = mtlDir + mat.diffuse_texname;
+                if (!std::filesystem::exists(texPath)) {
+                    texPath = texturesDir + mat.diffuse_texname;
+                }
                 // Заменяем обратные слэши Windows на прямые при необходимости
                 for (char& c : texPath) if (c == '\\') c = '/';
                 textures.back().createTextureImage(vkContext, texPath);
@@ -71,6 +102,8 @@ void Mesh::loadModel(const std::string& modelPath, const std::string& mtlDir, co
             }
             else {
                 textures.back().createDefaultTexture(vkContext, appSwapChain);
+                textures.back().createTextureImageView(vkContext, appSwapChain);
+                textures.back().createTextureSampler(vkContext);
             }
         }
     }

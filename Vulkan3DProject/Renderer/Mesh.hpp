@@ -10,6 +10,7 @@
 #include "../Scene/Vertex.hpp"
 #include "SwapChain.hpp"
 #include "Texture.hpp"
+#include <filesystem>
 
 struct SubMesh {
     uint32_t indexOffset = 0;
